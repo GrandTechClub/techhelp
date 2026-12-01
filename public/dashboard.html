@@ -66,22 +66,36 @@
       background-size: 46px 46px, 31px 31px;
       background-position: 0 0, 15px 21px;
     }
+    /* The string of lights: a static wire, plus two sets of bulbs (::before
+       and ::after) that take turns lighting up so the strand visibly
+       twinkles. Bulbs repeat every 120px across the page. */
     body.holiday .lights {
-      display: block; height: 20px; margin: -24px -24px 12px;
-      background:
-        radial-gradient(circle at 10px 12px, #e53935 5px, transparent 6px),
-        radial-gradient(circle at 34px 12px, #1e88e5 5px, transparent 6px),
-        radial-gradient(circle at 58px 12px, #fdd835 5px, transparent 6px),
-        radial-gradient(circle at 82px 12px, #43a047 5px, transparent 6px),
-        radial-gradient(circle at 106px 12px, #90caf9 5px, transparent 6px),
-        linear-gradient(#546e7a, #546e7a);
-      background-size: 120px 20px, 120px 20px, 120px 20px, 120px 20px, 120px 20px, 100% 3px;
-      background-repeat: repeat-x, repeat-x, repeat-x, repeat-x, repeat-x, no-repeat;
-      background-position: 0 0, 0 0, 0 0, 0 0, 0 0, 0 3px;
-      animation: twinkle 3s ease-in-out infinite;
+      display: block; position: relative; height: 20px; margin: -24px -24px 12px;
+      background: linear-gradient(#546e7a, #546e7a) 0 3px / 100% 3px no-repeat;
     }
-    @keyframes twinkle { 0%, 100% { filter: brightness(1); } 50% { filter: brightness(1.3) saturate(1.2); } }
-    @media (prefers-reduced-motion: reduce) { body.holiday .lights { animation: none; } }
+    body.holiday .lights::before, body.holiday .lights::after {
+      content: ''; position: absolute; inset: 0; background-repeat: repeat-x; background-size: 120px 20px;
+      animation: bulbs 1.4s ease-in-out infinite;
+    }
+    body.holiday .lights::before {
+      background-image:
+        radial-gradient(circle at 10px 12px, #e53935 5px, transparent 6px),
+        radial-gradient(circle at 58px 12px, #fdd835 5px, transparent 6px),
+        radial-gradient(circle at 106px 12px, #90caf9 5px, transparent 6px);
+    }
+    body.holiday .lights::after {
+      background-image:
+        radial-gradient(circle at 34px 12px, #1e88e5 5px, transparent 6px),
+        radial-gradient(circle at 82px 12px, #43a047 5px, transparent 6px);
+      animation-delay: .7s;
+    }
+    @keyframes bulbs {
+      0%, 100% { opacity: 1; filter: brightness(1.25) saturate(1.2); }
+      50% { opacity: .2; filter: none; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      body.holiday .lights::before, body.holiday .lights::after { animation: none; }
+    }
     body.holiday h1 { color: #0b3d91; }
     /* Colors: blue (title/headers), red + green (accents), gold (footer).
        Status pills and buttons keep their normal colors on purpose. */
