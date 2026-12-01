@@ -181,6 +181,7 @@ async function overlayMembers(records) {
     });
   }
 
+  membersCache = null;
   return { success: true, memberCount: records.length };
 }
 
@@ -245,6 +246,141 @@ async function getMemberNames() {
   return names;
 }
 
+// ---------------------------------------------------------------------
+// Expired members
+// ---------------------------------------------------------------------
+// A separate "Expired" tab (one "Full Name" column) holds members whose
+// membership has lapsed. It's kept in the Google Sheet rather than the code
+// because the repo is public. The lookup tool uses it to tell front-desk
+// staff to send a lapsed member to the monitor desk to renew.
+
+const EXPIRED_TAB = 'Expired';
+const EXPIRED_CACHE_MS = 5 * 60 * 1000;   // lookups happen as staff type, so cache
+const MEMBERS_CACHE_MS = 60 * 1000;       // to stay well inside Sheets API quotas
+let expiredCache = null;  // { at, names }
+let membersCache = null;  // { at, names }
+
+function normalizeName(n) {
+  return String(n || '').toLowerCase().replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * A looser name key: first word + last word only, ignoring case, punctuation,
+ * middle names/initials and suffixes like Jr. "Jane Q Public" and
+ * "Jane Public" give the same key. Club Express expired names often
+ * carry a middle initial that staff won't type.
+ */
+function looseNameKey(n) {
+  const words = normalizeName(n)
+    .replace(/[.,'’]/g, '')
+    .replace(/-/g, ' ')
+    .split(' ')
+    .filter(Boolean);
+  while (words.length > 2 && /^(jr|sr|ii|iii|iv)$/.test(words[words.length - 1])) words.pop();
+  if (words.length < 2) return words.join(' ');
+  return words[0] + ' ' + words[words.length - 1];
+}
+
+/**
+ * Decides what to tell staff about a typed name. Returns 'member',
+ * 'expired', or 'unknown'. A current member always wins over the expired
+ * list (someone who renewed won't be flagged). If a current member matches
+ * loosely (same first + last name, different middle initial) the person is
+ * probably a member typed slightly differently, so we don't call them
+ * expired either.
+ */
+function classifyName(name, memberNames, expiredNames) {
+  const exact = normalizeName(name);
+  if (!exact) return 'unknown';
+  if (memberNames.some(n => normalizeName(n) === exact)) return 'member';
+  const loose = looseNameKey(name);
+  if (memberNames.some(n => looseNameKey(n) === loose)) return 'unknown';
+  if (expiredNames.some(n => normalizeName(n) === exact || looseNameKey(n) === loose)) return 'expired';
+  return 'unknown';
+}
+
+/**
+ * Names on the Expired tab. Never throws: if the tab doesn't exist yet or
+ * Sheets hiccups, the lookup simply behaves as it did before (no expired
+ * flag) rather than getting in the way of check-in.
+ */
+async function getExpiredNames() {
+  if (expiredCache && Date.now() - expiredCache.at < EXPIRED_CACHE_MS) return expiredCache.names;
+  try {
+    const sheets = await getSheetsClient();
+    const res = await sheets.spreadsheets.values.get({
+      spreadsheetId: SPREADSHEET_ID,
+      range: `${EXPIRED_TAB}!A:A`
+    });
+    const names = (res.data.values || [])
+      .map(r => String(r[0] || '').trim())
+      .filter(n => n && n.toLowerCase() !== 'full name');
+    expiredCache = { at: Date.now(), names };
+    return names;
+  } catch (err) {
+    // Remember the failure briefly so a missing tab doesn't hit the API on
+    // every keystroke.
+    expiredCache = { at: Date.now() - EXPIRED_CACHE_MS + 60 * 1000, names: [] };
+    return [];
+  }
+}
+
+async function getCachedMemberNames() {
+  if (membersCache && Date.now() - membersCache.at < MEMBERS_CACHE_MS) return membersCache.names;
+  const names = await getMemberNames();
+  membersCache = { at: Date.now(), names };
+  return names;
+}
+
+/** For the live "as you type" lookup on the check-in page. */
+async function getMemberStatus(name) {
+  const memberNames = await getCachedMemberNames();
+  const exact = normalizeName(name);
+  if (memberNames.some(n => normalizeName(n) === exact)) return 'member';
+  return classifyName(name, memberNames, await getExpiredNames());
+}
+
+/**
+ * Replaces the whole Expired tab with a fresh list (creating the tab if it
+ * doesn't exist yet). names: array of full-name strings.
+ */
+async function overlayExpired(names) {
+  const seen = new Set();
+  const clean = [];
+  for (const n of names) {
+    const name = String(n || '').trim();
+    const key = normalizeName(name);
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    clean.push(name);
+  }
+  if (!clean.length) {
+    return { success: false, error: 'No names found in the file - nothing was changed.' };
+  }
+
+  const sheets = await getSheetsClient();
+  const meta = await sheets.spreadsheets.get({ spreadsheetId: SPREADSHEET_ID, fields: 'sheets.properties' });
+  if (!meta.data.sheets.some(s => s.properties.title === EXPIRED_TAB)) {
+    await sheets.spreadsheets.batchUpdate({
+      spreadsheetId: SPREADSHEET_ID,
+      requestBody: { requests: [{ addSheet: { properties: { title: EXPIRED_TAB } } }] }
+    });
+  }
+
+  const rows = [['Full Name']].concat(clean.map(n => [n]));
+  await ensureSheetHasRows(sheets, EXPIRED_TAB, rows.length);
+  await sheets.spreadsheets.values.clear({ spreadsheetId: SPREADSHEET_ID, range: EXPIRED_TAB });
+  await sheets.spreadsheets.values.update({
+    spreadsheetId: SPREADSHEET_ID,
+    range: `${EXPIRED_TAB}!A1`,
+    valueInputOption: 'RAW',
+    requestBody: { values: rows }
+  });
+
+  expiredCache = null;
+  return { success: true, expiredCount: clean.length };
+}
+
 async function isMember(name) {
   const target = String(name).toLowerCase().replace(/\s+/g, ' ').trim();
   const names = await getMemberNames();
@@ -263,7 +399,10 @@ async function addRequest(name, device, problem) {
     return { success: false, error: 'Missing name, device, or problem description.' };
   }
 
-  const member = await isMember(name);
+  const memberNames = await getMemberNames();
+  let status = classifyName(name, memberNames, []);
+  if (status !== 'member') status = classifyName(name, memberNames, await getExpiredNames());
+  const member = status === 'member';
   const sheets = await getSheetsClient();
   await sheets.spreadsheets.values.append({
     spreadsheetId: SPREADSHEET_ID,
@@ -278,7 +417,7 @@ async function addRequest(name, device, problem) {
     }
   });
 
-  return { success: true, member };
+  return { success: true, member, expired: status === 'expired' };
 }
 
 /**
@@ -556,5 +695,9 @@ module.exports = {
   importPreRegistrations,
   findPendingCheckIns,
   checkInExisting,
-  overlayMembers
+  overlayMembers,
+  overlayExpired,
+  getMemberStatus,
+  classifyName,
+  looseNameKey
 };

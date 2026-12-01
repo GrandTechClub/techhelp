@@ -28,6 +28,10 @@
     #memberBadge { font-size: 13px; margin-top: 6px; font-weight: bold; }
     #memberBadge.yes { color: #188038; }
     #memberBadge.no { color: #c5221f; }
+    #memberBadge.expired {
+      font-size: 17px; color: #b71c1c; background: #fce8e6; border: 2px solid #c5221f;
+      border-radius: 6px; padding: 10px 12px;
+    }
     #status { margin-top: 16px; padding: 12px; border-radius: 6px; display: none; font-weight: bold; }
     #status.ok { background: #e6f4ea; color: #188038; display: block; }
     #status.err { background: #fce8e6; color: #c5221f; display: block; }
@@ -106,12 +110,34 @@
 
     const nameInput = document.getElementById('name');
     const badge = document.getElementById('memberBadge');
+    // Not a current member by exact spelling -> ask the server whether the
+    // name is on the expired list (after a short pause, so it isn't asked on
+    // every keystroke). lookupSeq makes sure a slow answer for an older
+    // keystroke can never overwrite the badge for what's typed now.
+    let lookupTimer = null;
+    let lookupSeq = 0;
     nameInput.addEventListener('input', function () {
-      const val = nameInput.value.trim().toLowerCase();
+      clearTimeout(lookupTimer);
+      const seq = ++lookupSeq;
+      const typed = nameInput.value.trim();
+      const val = typed.toLowerCase();
       if (!val) { badge.textContent = ''; badge.className = ''; return; }
       const match = memberNames.some(n => n.toLowerCase() === val);
       badge.textContent = match ? '\u2713 Member found' : 'Not found in member list - double-check spelling';
       badge.className = match ? 'yes' : 'no';
+      if (match || val.indexOf(' ') === -1) return;
+
+      lookupTimer = setTimeout(async function () {
+        try {
+          const resp = await fetch('/api/member-status?name=' + encodeURIComponent(typed));
+          const data = await resp.json();
+          if (seq !== lookupSeq) return;
+          if (data.status === 'expired') {
+            badge.textContent = '\u26a0 Expired - please renew at monitor desk';
+            badge.className = 'expired';
+          }
+        } catch (err) { /* lookup is a convenience; ignore failures */ }
+      }, 350);
     });
 
     document.getElementById('deviceGrid').addEventListener('click', function (e) {
@@ -147,13 +173,20 @@
         submitBtn.textContent = 'Add to Queue';
 
         if (result.success) {
-          statusEl.className = 'ok';
-          statusEl.textContent = result.member
-            ? 'Added to queue - member confirmed.'
-            : 'Added to queue - NOT found in member list, please verify.';
+          if (result.expired) {
+            statusEl.className = 'err';
+            statusEl.textContent = 'Added to queue - EXPIRED membership. Please renew at monitor desk.';
+          } else {
+            statusEl.className = 'ok';
+            statusEl.textContent = result.member
+              ? 'Added to queue - member confirmed.'
+              : 'Added to queue - NOT found in member list, please verify.';
+          }
           document.getElementById('form').reset();
           selectedDevice = null;
+          lookupSeq++;
           badge.textContent = '';
+          badge.className = '';
           document.querySelectorAll('#deviceGrid button').forEach(b => b.classList.remove('selected'));
         } else {
           statusEl.className = 'err';

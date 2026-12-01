@@ -26,6 +26,10 @@ private Google Sheet used to run the club's Tech Help check-in queue. It is
 not shared with any third party and is not used for any purpose beyond
 operating the Tech Help program.
 
+A list of expired member names (uploaded by hand from the import page, not
+through Gmail) is kept in the same private sheet. It is used only to tell
+check-in staff to send a lapsed member to the monitor desk to renew.
+
 ## Contact
 
 Questions about this tool can be directed to carol.gontko@gmail.com.

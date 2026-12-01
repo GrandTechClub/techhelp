@@ -11,9 +11,11 @@ const {
   importPreRegistrations,
   findPendingCheckIns,
   checkInExisting,
-  overlayMembers
+  overlayMembers,
+  overlayExpired,
+  getMemberStatus
 } = require('./sheets');
-const { parsePreRegistrationCsv, parseMembersCsv } = require('./csv-import');
+const { parsePreRegistrationCsv, parseMembersCsv, parseExpiredCsv } = require('./csv-import');
 
 const app = express();
 app.use(express.json({ limit: '15mb' }));
@@ -52,6 +54,19 @@ app.get('/api/members', async (req, res) => {
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: err.message });
+  }
+});
+
+// Live lookup as staff type a name on the check-in page: 'member', 'expired'
+// or 'unknown'. Done on the server (rather than sending the whole expired
+// list to every browser) so only one name's status is ever revealed per
+// request. Never errors out - the lookup is a convenience, not a gate.
+app.get('/api/member-status', async (req, res) => {
+  try {
+    res.json({ status: await getMemberStatus(req.query.name) });
+  } catch (err) {
+    console.error(err);
+    res.json({ status: 'unknown' });
   }
 });
 
@@ -152,6 +167,23 @@ app.post('/api/import-members', requireImportKey, async (req, res) => {
       return res.status(400).json({ success: false, error: parsed.error });
     }
     res.json(await overlayMembers(parsed.records));
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.post('/api/import-expired', requireImportKey, async (req, res) => {
+  try {
+    const { csv } = req.body;
+    if (!csv || typeof csv !== 'string') {
+      return res.status(400).json({ success: false, error: 'No CSV text provided.' });
+    }
+    const parsed = parseExpiredCsv(csv);
+    if (parsed.error) {
+      return res.status(400).json({ success: false, error: parsed.error });
+    }
+    res.json(await overlayExpired(parsed.names));
   } catch (err) {
     console.error(err);
     res.status(500).json({ success: false, error: err.message });

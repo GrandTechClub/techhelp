@@ -139,4 +139,50 @@ function parseMembersCsv(text) {
   return { records };
 }
 
-module.exports = { parsePreRegistrationCsv, parseMembersCsv, reformatName };
+/**
+ * Parses an expired-members export from Club Express. Expects a "Full Name"
+ * (or "Name") column - or First Name/Last Name - and, if there's a "Status"
+ * column, keeps only the rows whose status says expired. Full Name values are
+ * already "First Last" and are kept as-is (reformatting would mangle names
+ * like "John Q Public, Jr."). Returns { names: [...] }.
+ */
+function parseExpiredCsv(text) {
+  const rows = parseCsvLines(text);
+  const MAX_HEADER_SCAN_ROWS = 10;
+  let headerRowIndex = -1;
+  let firstIdx = -1, lastIdx = -1, nameIdx = -1, fullIdx = -1, statusIdx = -1;
+
+  for (let i = 0; i < Math.min(rows.length, MAX_HEADER_SCAN_ROWS); i++) {
+    const candidate = rows[i].map(h => String(h || '').toLowerCase().trim());
+    const fIdx = candidate.indexOf('first name');
+    const lIdx = candidate.indexOf('last name');
+    const fullI = candidate.indexOf('full name');
+    const nIdx = candidate.indexOf('name');
+    if ((fIdx > -1 && lIdx > -1) || fullI > -1 || nIdx > -1) {
+      headerRowIndex = i;
+      firstIdx = fIdx; lastIdx = lIdx; fullIdx = fullI; nameIdx = nIdx;
+      statusIdx = candidate.indexOf('status');
+      break;
+    }
+  }
+
+  if (headerRowIndex === -1) {
+    return { error: 'Could not find a header row with a Full Name (or First Name/Last Name) column.' };
+  }
+
+  const names = [];
+  for (let i = headerRowIndex + 1; i < rows.length; i++) {
+    const row = rows[i];
+    if (statusIdx > -1 && !/expired/i.test(String(row[statusIdx] || ''))) continue;
+    let name = '';
+    if (fullIdx > -1) name = String(row[fullIdx] || '').trim();
+    else if (firstIdx > -1 && lastIdx > -1) {
+      name = `${String(row[firstIdx] || '').trim()} ${String(row[lastIdx] || '').trim()}`.trim();
+    } else if (nameIdx > -1) name = reformatName(row[nameIdx]);
+    if (name && !/^name removed$/i.test(name)) names.push(name);
+  }
+
+  return { names };
+}
+
+module.exports = { parsePreRegistrationCsv, parseMembersCsv, parseExpiredCsv, reformatName };

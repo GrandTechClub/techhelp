@@ -45,6 +45,7 @@
   <div class="tabs">
     <div class="tab active" data-target="preregPanel" id="tabPrereg">Pre-Registrations</div>
     <div class="tab" data-target="membersPanel" id="tabMembers">Member List</div>
+    <div class="tab" data-target="expiredPanel" id="tabExpired">Expired Members</div>
   </div>
 
   <!-- Pre-registrations panel -->
@@ -74,6 +75,21 @@
     <div class="status" id="membersStatus"></div>
     <p class="note">
       This replaces the current member roster with what's in this file. Make sure it's the full, current export - not a partial list - since anyone missing from the file will no longer be found as a member.
+    </p>
+  </div>
+
+  <!-- Expired members panel -->
+  <div class="panel" id="expiredPanel">
+    <p class="sub" style="margin-top:12px;">Upload the list of expired members (a Full Name column, plus Status if you have it). When one of these names is typed on the check-in page, staff see <strong>"Expired - please renew at monitor desk"</strong>. This <strong>replaces the whole expired list</strong>.</p>
+    <label class="dropzone" id="expiredDropzone" for="expiredFile">
+      <div>Click to choose a file, or drag one here</div>
+      <div class="fileName" id="expiredFileName"></div>
+    </label>
+    <input type="file" id="expiredFile" accept=".csv,text/csv">
+    <button class="uploadBtn" id="expiredUploadBtn" disabled>Replace Expired List</button>
+    <div class="status" id="expiredStatus"></div>
+    <p class="note">
+      Anyone who is on the current member list is never flagged as expired, so people who have renewed won't be turned away even if they're still on this list.
     </p>
   </div>
 
@@ -166,6 +182,14 @@
       endpoint: '/api/import-members',
       idleLabel: 'Overlay Member List', busyLabel: 'Overlaying...',
       successMessage: (r) => 'Member list updated - ' + r.memberCount + ' members loaded.'
+    });
+
+    wireUploader({
+      dropzoneId: 'expiredDropzone', fileInputId: 'expiredFile', fileNameId: 'expiredFileName',
+      uploadBtnId: 'expiredUploadBtn', statusId: 'expiredStatus',
+      endpoint: '/api/import-expired',
+      idleLabel: 'Replace Expired List', busyLabel: 'Uploading...',
+      successMessage: (r) => 'Expired list updated - ' + r.expiredCount + ' names loaded.'
     });
   </script>
 </body>
