@@ -57,15 +57,76 @@
     body.compact button.claim, body.compact button.complete { padding: 4px 14px; font-size: 14px; }
     body.compact .unclaim-link { font-size: 13px; }
     body.compact tr.divider td { padding: 3px 10px; font-size: 13px; }
+
+    /* ---- Holiday theme: on automatically Nov 28 - Jan 2 (see script) ---- */
+    .lights { display: none; }
+    body.holiday {
+      background-color: #eaf3fb;
+      background-image: radial-gradient(#ffffff 1.5px, transparent 2px), radial-gradient(#ffffff 1px, transparent 1.5px);
+      background-size: 46px 46px, 31px 31px;
+      background-position: 0 0, 15px 21px;
+    }
+    body.holiday .lights {
+      display: block; height: 20px; margin: -24px -24px 12px;
+      background:
+        radial-gradient(circle at 10px 12px, #e53935 5px, transparent 6px),
+        radial-gradient(circle at 34px 12px, #1e88e5 5px, transparent 6px),
+        radial-gradient(circle at 58px 12px, #fdd835 5px, transparent 6px),
+        radial-gradient(circle at 82px 12px, #43a047 5px, transparent 6px),
+        radial-gradient(circle at 106px 12px, #90caf9 5px, transparent 6px),
+        linear-gradient(#546e7a, #546e7a);
+      background-size: 120px 20px, 120px 20px, 120px 20px, 120px 20px, 120px 20px, 100% 3px;
+      background-repeat: repeat-x, repeat-x, repeat-x, repeat-x, repeat-x, no-repeat;
+      background-position: 0 0, 0 0, 0 0, 0 0, 0 0, 0 3px;
+      animation: twinkle 3s ease-in-out infinite;
+    }
+    @keyframes twinkle { 0%, 100% { filter: brightness(1); } 50% { filter: brightness(1.3) saturate(1.2); } }
+    @media (prefers-reduced-motion: reduce) { body.holiday .lights { animation: none; } }
+    body.holiday h1 { color: #0b3d91; }
+    /* Colors: blue (title/headers), red + green (accents), gold (footer).
+       Status pills and buttons keep their normal colors on purpose. */
+    body.holiday table { box-shadow: 0 1px 4px rgba(11, 61, 145, .25); border-top: 4px solid #c62828; }
+    body.holiday th { background: #dcebf8; border-bottom: 3px solid #2e7d32; }
+    body.holiday tr.divider td { background: #dcebf8; color: #0b3d91; }
+    body.holiday tr.divider.d-nothere td { background: #e4f2e6; color: #1b5e20; }
+    body.holiday tr.divider.d-claimed td { background: #fbe9e7; color: #b71c1c; }
+    /* Sprinkled symbols: beside the Compact button, on the group divider
+       rows, and in a festive strip at the bottom of the page. */
+    .holiday-side, .holiday-footer { display: none; }
+    body.holiday .topright { display: flex; align-items: center; gap: 14px; }
+    body.holiday .holiday-side { display: inline-block; font-size: 30px; letter-spacing: 6px; }
+    body.holiday tr.divider.d-nothere td::after { content: ' \1F514'; }
+    body.holiday tr.divider.d-claimed td::after { content: ' \1F381'; }
+    body.holiday .holiday-footer {
+      display: flex; justify-content: space-around; align-items: center;
+      margin-top: 16px; padding: 6px 0; font-size: 30px; border-top: 3px dotted #f9a825;
+    }
+    body.holiday .holiday-side span { margin: 0 3px; }
+    /* The cactus is a small drawn SVG (not the emoji) so its string of
+       lights sits on it identically on every computer. Two sets of bulbs
+       blink in turn. Sized in em so it scales in normal and compact view. */
+    body.holiday .cactus { display: inline-block; width: .9em; height: 1.05em; vertical-align: middle; }
+    body.holiday .cactus svg { width: 100%; height: 100%; display: block; }
+    .cactus .bulb-a, .cactus .bulb-b { animation: bulb 1.6s ease-in-out infinite; }
+    .cactus .bulb-b { animation-delay: .8s; }
+    @keyframes bulb { 0%, 100% { opacity: 1; } 50% { opacity: .3; } }
+    @media (prefers-reduced-motion: reduce) { .cactus .bulb-a, .cactus .bulb-b { animation: none; } }
+    body.compact .holiday-side { font-size: 20px; }
+    body.compact .holiday-footer { font-size: 20px; margin-top: 8px; padding: 2px 0; }
+    body.compact .lights { margin: -12px -12px 6px; }
   </style>
 </head>
 <body>
+  <div class="lights" aria-hidden="true"></div>
   <div class="topbar">
     <div>
       <h1>Tech Help Queue</h1>
       <div class="meta">Auto-refreshes every 4 seconds &middot; <span id="open-count"></span><span id="not-here-count"></span> &middot; Last updated: <span id="meta-time">--</span></div>
     </div>
-    <button id="compactBtn" type="button">Compact view</button>
+    <div class="topright">
+      <span id="holidaySide" class="holiday-side" aria-hidden="true"></span>
+      <button id="compactBtn" type="button">Compact view</button>
+    </div>
   </div>
   <div class="conn-warning" id="connWarning">Can't reach the server - showing the last known queue. Retrying...</div>
 
@@ -85,6 +146,7 @@
     <tbody id="rows"></tbody>
   </table>
   <div class="empty" id="emptyMsg" style="display:none;">No open requests right now.</div>
+  <div class="holiday-footer" id="holidayFooter" aria-hidden="true"></div>
 
   <script>
     const REFRESH_MS = 4000;
@@ -235,11 +297,11 @@
 
       let html = waiting.map(rowHtml).join('');
       if (notHere.length) {
-        html += '<tr class="divider"><td colspan="8">Not yet here &mdash; ' + notHere.length + '</td></tr>';
+        html += '<tr class="divider d-nothere"><td colspan="8">Not yet here &mdash; ' + notHere.length + '</td></tr>';
         html += notHere.map(rowHtml).join('');
       }
       if (assigned.length) {
-        html += '<tr class="divider"><td colspan="8">Claimed &mdash; ' + assigned.length + '</td></tr>';
+        html += '<tr class="divider d-claimed"><td colspan="8">Claimed &mdash; ' + assigned.length + '</td></tr>';
         html += assigned.map(rowHtml).join('');
       }
       tbody.innerHTML = html;
@@ -283,6 +345,87 @@
       });
       refresh();
     }
+
+    // Holiday theme. On automatically Nov 28 - Jan 2. Add ?holiday=0 to the
+    // address to turn it off, or ?holiday=1 to force it on (for previewing).
+    function isHolidaySeason(now) {
+      const m = now.getMonth() + 1;
+      const d = now.getDate();
+      return (m === 11 && d >= 28) || m === 12 || (m === 1 && d <= 2);
+    }
+
+    // Hanukkah starts the evening before Kislev 25 and lasts eight days.
+    // Worked out from the Hebrew calendar rather than hard-coded, so it's
+    // right every year.
+    function isHanukkah(now) {
+      const fmt = new Intl.DateTimeFormat('en-u-ca-hebrew', { month: 'long', day: 'numeric' });
+      for (let j = -1; j <= 7; j++) {
+        const t = new Date(now.getFullYear(), now.getMonth(), now.getDate() - j, 12);
+        const parts = fmt.formatToParts(t);
+        const month = parts.find(function (p) { return p.type === 'month'; });
+        const day = parts.find(function (p) { return p.type === 'day'; });
+        if (month && day && month.value === 'Kislev' && day.value === '25') return true;
+      }
+      return false;
+    }
+
+    // The symbols beside the Compact view button (no words). During the
+    // eight days of Hanukkah the menorah bookends the row.
+    function holidaySymbols(now) {
+      const base = ['🎅', '🦌', '🎄', '🌵', '🕎', '⭐'];
+      return isHanukkah(now) ? ['🕎'].concat(['🎅', '🦌', '🎄', '🌵', '⭐'], ['🕎']) : base;
+    }
+
+    // A saguaro cactus strung with twinkling lights, drawn as SVG because
+    // the plain cactus emoji has none.
+    const CACTUS_SVG =
+      '<svg viewBox="0 0 60 70" xmlns="http://www.w3.org/2000/svg">' +
+        '<g fill="none" stroke="#2e8b57" stroke-linecap="round" stroke-linejoin="round" stroke-width="11">' +
+          '<path d="M30 12 V56"/>' +
+          '<path d="M30 42 H14 Q10 42 10 38 V26"/>' +
+          '<path d="M30 34 H46 Q50 34 50 30 V18"/>' +
+        '</g>' +
+        '<path d="M30 10 V58" stroke="#3fae74" stroke-width="2" stroke-linecap="round" fill="none"/>' +
+        '<rect x="12" y="60" width="36" height="8" rx="4" fill="#c98a4b"/>' +
+        '<circle class="bulb-a" cx="30" cy="12" r="3.2" fill="#ff1744"/>' +
+        '<circle class="bulb-b" cx="26" cy="28" r="3.2" fill="#ffeb3b"/>' +
+        '<circle class="bulb-a" cx="34" cy="42" r="3.2" fill="#29b6f6"/>' +
+        '<circle class="bulb-b" cx="28" cy="54" r="3.2" fill="#ff1744"/>' +
+        '<circle class="bulb-a" cx="10" cy="26" r="3.2" fill="#ffeb3b"/>' +
+        '<circle class="bulb-b" cx="12" cy="42" r="3.2" fill="#29b6f6"/>' +
+        '<circle class="bulb-a" cx="50" cy="18" r="3.2" fill="#ff1744"/>' +
+        '<circle class="bulb-b" cx="48" cy="34" r="3.2" fill="#ffeb3b"/>' +
+      '</svg>';
+
+    // One symbol as a <span>; the cactus is the lit SVG instead of the emoji.
+    function symbolSpan(ch) {
+      const s = document.createElement('span');
+      if (ch === '🌵') {
+        s.className = 'cactus';
+        s.innerHTML = CACTUS_SVG;
+      } else {
+        s.textContent = ch;
+      }
+      return s;
+    }
+
+    (function applyHolidayTheme() {
+      const now = new Date();
+      let on = isHolidaySeason(now);
+      const q = new URLSearchParams(window.location.search).get('holiday');
+      if (q === '1') on = true;
+      else if (q === '0') on = false;
+      document.body.classList.toggle('holiday', on);
+      if (on) {
+        const side = document.getElementById('holidaySide');
+        holidaySymbols(now).forEach(function (ch) { side.appendChild(symbolSpan(ch)); });
+        // Footer strip: a repeating row of Santa, cactus, gift, reindeer,
+        // star, tree, menorah and bell. 10 symbols x 2 = 20 across the page.
+        const pattern = ['🎅', '🌵', '🎁', '🦌', '⭐', '🎄', '🕎', '🔔', '🌵', '🎄'];
+        const footer = document.getElementById('holidayFooter');
+        for (let i = 0; i < 20; i++) footer.appendChild(symbolSpan(pattern[i % pattern.length]));
+      }
+    })();
 
     // Compact view: tighter padding/fonts so more rows fit on a projector.
     // Remembered per browser; the try/catch keeps the dashboard working if
