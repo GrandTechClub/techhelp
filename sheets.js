@@ -341,6 +341,25 @@ async function getMemberStatus(name) {
 }
 
 /**
+ * Expired names containing the typed text, for the check-in page's
+ * autocomplete dropdown (so an expired member shows up as staff start
+ * typing, flagged as expired). Needs at least 3 characters and returns at
+ * most 10, so it can't be used to pull the whole list in one request.
+ * Anyone who is a current member is left out.
+ */
+async function getExpiredSuggestions(query) {
+  const q = normalizeName(query);
+  if (q.length < 3) return [];
+  const expired = await getExpiredNames();
+  const candidates = expired.filter(n => normalizeName(n).includes(q)).slice(0, 30);
+  if (!candidates.length) return [];
+  const memberNames = await getCachedMemberNames();
+  return candidates
+    .filter(n => classifyName(n, memberNames, expired) === 'expired')
+    .slice(0, 10);
+}
+
+/**
  * Replaces the whole Expired tab with a fresh list (creating the tab if it
  * doesn't exist yet). names: array of full-name strings.
  */
@@ -698,6 +717,7 @@ module.exports = {
   overlayMembers,
   overlayExpired,
   getMemberStatus,
+  getExpiredSuggestions,
   classifyName,
   looseNameKey
 };

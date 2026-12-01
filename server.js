@@ -13,7 +13,8 @@ const {
   checkInExisting,
   overlayMembers,
   overlayExpired,
-  getMemberStatus
+  getMemberStatus,
+  getExpiredSuggestions
 } = require('./sheets');
 const { parsePreRegistrationCsv, parseMembersCsv, parseExpiredCsv } = require('./csv-import');
 
@@ -67,6 +68,17 @@ app.get('/api/member-status', async (req, res) => {
   } catch (err) {
     console.error(err);
     res.json({ status: 'unknown' });
+  }
+});
+
+// Expired names matching what's being typed (3+ letters, max 10) so they show
+// up in the autocomplete dropdown flagged as expired.
+app.get('/api/expired-suggest', async (req, res) => {
+  try {
+    res.json(await getExpiredSuggestions(req.query.q));
+  } catch (err) {
+    console.error(err);
+    res.json([]);
   }
 });
 

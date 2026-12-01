@@ -99,12 +99,21 @@
     let memberNames = [];
     let selectedDevice = null;
 
+    // The autocomplete dropdown: current members, plus (as staff type) any
+    // matching expired names, labeled so they stand out.
+    let memberOptionsHtml = '';
+    let expiredOptionsHtml = '';
+    function escAttr(s) { return String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;'); }
+    function renderNameOptions() {
+      document.getElementById('memberNames').innerHTML = expiredOptionsHtml + memberOptionsHtml;
+    }
+
     fetch('/api/members')
       .then(r => r.json())
       .then(names => {
         memberNames = names;
-        document.getElementById('memberNames').innerHTML =
-          names.map(n => '<option value="' + n.replace(/"/g, '&quot;') + '">').join('');
+        memberOptionsHtml = names.map(n => '<option value="' + escAttr(n) + '">').join('');
+        renderNameOptions();
       })
       .catch(err => console.error('Failed to load members', err));
 
@@ -116,11 +125,37 @@
     // keystroke can never overwrite the badge for what's typed now.
     let lookupTimer = null;
     let lookupSeq = 0;
+    let suggestTimer = null;
+    let suggestSeq = 0;
+
+    // As staff type 3+ letters, fetch matching expired names and add them to
+    // the dropdown with an "Expired" label.
+    function updateExpiredSuggestions(typed) {
+      clearTimeout(suggestTimer);
+      const seq = ++suggestSeq;
+      if (typed.length < 3) {
+        if (expiredOptionsHtml) { expiredOptionsHtml = ''; renderNameOptions(); }
+        return;
+      }
+      suggestTimer = setTimeout(async function () {
+        try {
+          const resp = await fetch('/api/expired-suggest?q=' + encodeURIComponent(typed));
+          const names = await resp.json();
+          if (seq !== suggestSeq || !Array.isArray(names)) return;
+          expiredOptionsHtml = names.map(function (n) {
+            return '<option value="' + escAttr(n) + '" label="Expired - please renew at monitor desk">';
+          }).join('');
+          renderNameOptions();
+        } catch (err) { /* suggestions are a convenience; ignore failures */ }
+      }, 250);
+    }
+
     nameInput.addEventListener('input', function () {
       clearTimeout(lookupTimer);
       const seq = ++lookupSeq;
       const typed = nameInput.value.trim();
       const val = typed.toLowerCase();
+      updateExpiredSuggestions(typed);
       if (!val) { badge.textContent = ''; badge.className = ''; return; }
       const match = memberNames.some(n => n.toLowerCase() === val);
       badge.textContent = match ? '\u2713 Member found' : 'Not found in member list - double-check spelling';
@@ -185,6 +220,9 @@
           document.getElementById('form').reset();
           selectedDevice = null;
           lookupSeq++;
+          suggestSeq++;
+          expiredOptionsHtml = '';
+          renderNameOptions();
           badge.textContent = '';
           badge.className = '';
           document.querySelectorAll('#deviceGrid button').forEach(b => b.classList.remove('selected'));
