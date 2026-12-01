@@ -28,6 +28,13 @@
     #memberBadge { font-size: 13px; margin-top: 6px; font-weight: bold; }
     #memberBadge.yes { color: #188038; }
     #memberBadge.no { color: #c5221f; }
+    #expiredMatches { margin-top: 8px; }
+    .exp-row {
+      display: block; width: 100%; box-sizing: border-box; text-align: left; margin-bottom: 8px;
+      padding: 12px 14px; min-height: 48px; font-size: 16px; color: #b71c1c; background: #fce8e6;
+      border: 2px solid #c5221f; border-radius: 6px; cursor: pointer; touch-action: manipulation;
+    }
+    .exp-row span { display: block; font-size: 14px; margin-top: 2px; }
     #memberBadge.expired {
       font-size: 17px; color: #b71c1c; background: #fce8e6; border: 2px solid #c5221f;
       border-radius: 6px; padding: 10px 12px;
@@ -68,6 +75,7 @@
     <input type="text" id="name" list="memberNames" autocomplete="off" required>
     <datalist id="memberNames"></datalist>
     <div id="memberBadge"></div>
+    <div id="expiredMatches"></div>
 
     <label>Device</label>
     <div class="device-grid" id="deviceGrid">
@@ -99,21 +107,18 @@
     let memberNames = [];
     let selectedDevice = null;
 
-    // The autocomplete dropdown: current members, plus (as staff type) any
-    // matching expired names, labeled so they stand out.
-    let memberOptionsHtml = '';
-    let expiredOptionsHtml = '';
-    function escAttr(s) { return String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;'); }
-    function renderNameOptions() {
-      document.getElementById('memberNames').innerHTML = expiredOptionsHtml + memberOptionsHtml;
-    }
+    // The autocomplete dropdown (current members) is built ONCE and never
+    // touched again - changing a datalist while someone is typing makes iPad
+    // Safari sluggish. Expired matches are shown in their own box instead.
+    let memberSet = new Set();
 
     fetch('/api/members')
       .then(r => r.json())
       .then(names => {
         memberNames = names;
-        memberOptionsHtml = names.map(n => '<option value="' + escAttr(n) + '">').join('');
-        renderNameOptions();
+        memberSet = new Set(names.map(n => n.toLowerCase()));
+        document.getElementById('memberNames').innerHTML =
+          names.map(n => '<option value="' + n.replace(/"/g, '&quot;') + '">').join('');
       })
       .catch(err => console.error('Failed to load members', err));
 
@@ -128,26 +133,50 @@
     let suggestTimer = null;
     let suggestSeq = 0;
 
-    // As staff type 3+ letters, fetch matching expired names and add them to
-    // the dropdown with an "Expired" label.
+    // As staff type 3+ letters, fetch matching expired names and list them in
+    // a box under the name field (big tappable rows, flagged as expired).
+    // Tapping one fills in the name. A slow answer for an older keystroke is
+    // ignored (suggestSeq), and the box only changes when the matches change.
+    const expiredBox = document.getElementById('expiredMatches');
+    let shownExpired = '';
+    function showExpiredMatches(names) {
+      const key = names.join('|');
+      if (key === shownExpired) return;
+      shownExpired = key;
+      expiredBox.textContent = '';
+      names.forEach(function (n) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'exp-row';
+        const strong = document.createElement('strong');
+        strong.textContent = '⚠ ' + n;
+        const note = document.createElement('span');
+        note.textContent = 'Expired - please renew at monitor desk';
+        btn.appendChild(strong);
+        btn.appendChild(note);
+        btn.addEventListener('click', function () {
+          nameInput.value = n;
+          nameInput.dispatchEvent(new Event('input', { bubbles: true }));
+          nameInput.blur();
+        });
+        expiredBox.appendChild(btn);
+      });
+    }
+
     function updateExpiredSuggestions(typed) {
       clearTimeout(suggestTimer);
       const seq = ++suggestSeq;
-      if (typed.length < 3) {
-        if (expiredOptionsHtml) { expiredOptionsHtml = ''; renderNameOptions(); }
-        return;
-      }
+      if (typed.length < 3) { showExpiredMatches([]); return; }
       suggestTimer = setTimeout(async function () {
         try {
           const resp = await fetch('/api/expired-suggest?q=' + encodeURIComponent(typed));
           const names = await resp.json();
           if (seq !== suggestSeq || !Array.isArray(names)) return;
-          expiredOptionsHtml = names.map(function (n) {
-            return '<option value="' + escAttr(n) + '" label="Expired - please renew at monitor desk">';
-          }).join('');
-          renderNameOptions();
+          const t = typed.toLowerCase().replace(/\s+/g, ' ');
+          // The red badge already covers a fully typed name.
+          showExpiredMatches(names.filter(function (n) { return n.toLowerCase() !== t; }));
         } catch (err) { /* suggestions are a convenience; ignore failures */ }
-      }, 250);
+      }, 300);
     }
 
     nameInput.addEventListener('input', function () {
@@ -157,7 +186,7 @@
       const val = typed.toLowerCase();
       updateExpiredSuggestions(typed);
       if (!val) { badge.textContent = ''; badge.className = ''; return; }
-      const match = memberNames.some(n => n.toLowerCase() === val);
+      const match = memberSet.has(val);
       badge.textContent = match ? '\u2713 Member found' : 'Not found in member list - double-check spelling';
       badge.className = match ? 'yes' : 'no';
       if (match || val.indexOf(' ') === -1) return;
@@ -221,8 +250,7 @@
           selectedDevice = null;
           lookupSeq++;
           suggestSeq++;
-          expiredOptionsHtml = '';
-          renderNameOptions();
+          showExpiredMatches([]);
           badge.textContent = '';
           badge.className = '';
           document.querySelectorAll('#deviceGrid button').forEach(b => b.classList.remove('selected'));
