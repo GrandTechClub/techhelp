@@ -28,13 +28,6 @@
     #memberBadge { font-size: 13px; margin-top: 6px; font-weight: bold; }
     #memberBadge.yes { color: #188038; }
     #memberBadge.no { color: #c5221f; }
-    #expiredMatches { margin-top: 8px; }
-    .exp-row {
-      display: block; width: 100%; box-sizing: border-box; text-align: left; margin-bottom: 8px;
-      padding: 12px 14px; min-height: 48px; font-size: 16px; color: #b71c1c; background: #fce8e6;
-      border: 2px solid #c5221f; border-radius: 6px; cursor: pointer; touch-action: manipulation;
-    }
-    .exp-row span { display: block; font-size: 14px; margin-top: 2px; }
     #memberBadge.expired {
       font-size: 17px; color: #b71c1c; background: #fce8e6; border: 2px solid #c5221f;
       border-radius: 6px; padding: 10px 12px;
@@ -75,7 +68,6 @@
     <input type="text" id="name" list="memberNames" autocomplete="off" required>
     <datalist id="memberNames"></datalist>
     <div id="memberBadge"></div>
-    <div id="expiredMatches"></div>
 
     <label>Device</label>
     <div class="device-grid" id="deviceGrid">
@@ -109,7 +101,7 @@
 
     // The autocomplete dropdown (current members) is built ONCE and never
     // touched again - changing a datalist while someone is typing makes iPad
-    // Safari sluggish. Expired matches are shown in their own box instead.
+    // Safari sluggish.
     let memberSet = new Set();
 
     fetch('/api/members')
@@ -124,84 +116,48 @@
 
     const nameInput = document.getElementById('name');
     const badge = document.getElementById('memberBadge');
-    // Not a current member by exact spelling -> ask the server whether the
-    // name is on the expired list (after a short pause, so it isn't asked on
-    // every keystroke). lookupSeq makes sure a slow answer for an older
-    // keystroke can never overwrite the badge for what's typed now.
-    let lookupTimer = null;
     let lookupSeq = 0;
-    let suggestTimer = null;
-    let suggestSeq = 0;
 
-    // As staff type 3+ letters, fetch matching expired names and list them in
-    // a box under the name field (big tappable rows, flagged as expired).
-    // Tapping one fills in the name. A slow answer for an older keystroke is
-    // ignored (suggestSeq), and the box only changes when the matches change.
-    const expiredBox = document.getElementById('expiredMatches');
-    let shownExpired = '';
-    function showExpiredMatches(names) {
-      const key = names.join('|');
-      if (key === shownExpired) return;
-      shownExpired = key;
-      expiredBox.textContent = '';
-      names.forEach(function (n) {
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'exp-row';
-        const strong = document.createElement('strong');
-        strong.textContent = '⚠ ' + n;
-        const note = document.createElement('span');
-        note.textContent = 'Expired - please renew at monitor desk';
-        btn.appendChild(strong);
-        btn.appendChild(note);
-        btn.addEventListener('click', function () {
-          nameInput.value = n;
-          nameInput.dispatchEvent(new Event('input', { bubbles: true }));
-          nameInput.blur();
-        });
-        expiredBox.appendChild(btn);
-      });
-    }
-
-    function updateExpiredSuggestions(typed) {
-      clearTimeout(suggestTimer);
-      const seq = ++suggestSeq;
-      if (typed.length < 3) { showExpiredMatches([]); return; }
-      suggestTimer = setTimeout(async function () {
-        try {
-          const resp = await fetch('/api/expired-suggest?q=' + encodeURIComponent(typed));
-          const names = await resp.json();
-          if (seq !== suggestSeq || !Array.isArray(names)) return;
-          const t = typed.toLowerCase().replace(/\s+/g, ' ');
-          // The red badge already covers a fully typed name.
-          showExpiredMatches(names.filter(function (n) { return n.toLowerCase() !== t; }));
-        } catch (err) { /* suggestions are a convenience; ignore failures */ }
-      }, 300);
-    }
-
+    // Live badge while typing: only "Member found" / "Not found". Expired
+    // members are deliberately NOT shown while typing (typing a common name
+    // like "Ron" used to pop up a long distracting list). Nothing here
+    // changes the page layout or the dropdown, so typing stays fast.
     nameInput.addEventListener('input', function () {
-      clearTimeout(lookupTimer);
-      const seq = ++lookupSeq;
-      const typed = nameInput.value.trim();
-      const val = typed.toLowerCase();
-      updateExpiredSuggestions(typed);
+      lookupSeq++; // any answer still on its way for an older name is now stale
+      const val = nameInput.value.trim().toLowerCase();
       if (!val) { badge.textContent = ''; badge.className = ''; return; }
       const match = memberSet.has(val);
       badge.textContent = match ? '\u2713 Member found' : 'Not found in member list - double-check spelling';
       badge.className = match ? 'yes' : 'no';
-      if (match || val.indexOf(' ') === -1) return;
+    });
 
-      lookupTimer = setTimeout(async function () {
-        try {
-          const resp = await fetch('/api/member-status?name=' + encodeURIComponent(typed));
-          const data = await resp.json();
-          if (seq !== lookupSeq) return;
-          if (data.status === 'expired') {
-            badge.textContent = '\u26a0 Expired - please renew at monitor desk';
-            badge.className = 'expired';
-          }
-        } catch (err) { /* lookup is a convenience; ignore failures */ }
-      }, 350);
+    // Pressing Enter on a fully typed name checks whether it's an expired
+    // member. In every other case Enter does exactly what it always did
+    // (the browser tries to submit the form / jumps to the first empty
+    // field): blank name, a current member, or only a first name. For a name
+    // that isn't a current member we check with the server first; if it's not
+    // expired we then do that same "try to submit" ourselves.
+    nameInput.addEventListener('keydown', async function (e) {
+      if (e.key !== 'Enter' || e.isComposing) return;
+      const typed = nameInput.value.trim();
+      const val = typed.toLowerCase();
+      if (!val || memberSet.has(val) || val.indexOf(' ') === -1) return;
+
+      e.preventDefault();
+      const seq = ++lookupSeq;
+      let status = 'unknown';
+      try {
+        const resp = await fetch('/api/member-status?name=' + encodeURIComponent(typed));
+        status = (await resp.json()).status;
+      } catch (err) { /* lookup is a convenience; fall through to normal Enter */ }
+      if (seq !== lookupSeq) return; // they kept typing; ignore this answer
+
+      if (status === 'expired') {
+        badge.textContent = '\u26A0 Expired - please renew at monitor desk';
+        badge.className = 'expired';
+      } else {
+        document.getElementById('submitBtn').click(); // same as Enter always did
+      }
     });
 
     document.getElementById('deviceGrid').addEventListener('click', function (e) {
@@ -249,8 +205,6 @@
           document.getElementById('form').reset();
           selectedDevice = null;
           lookupSeq++;
-          suggestSeq++;
-          showExpiredMatches([]);
           badge.textContent = '';
           badge.className = '';
           document.querySelectorAll('#deviceGrid button').forEach(b => b.classList.remove('selected'));
