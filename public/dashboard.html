@@ -14,6 +14,10 @@
     th { background: #f1f3f4; position: sticky; top: 0; font-size: 17px; }
     tr.assigned { background: #fef7e0; }
     tr.not-arrived { background: #f1f3f4; color: #80868b; }
+    /* Waiting longer than LONG_WAIT_MINUTES */
+    tr.long-wait { background: #fad2cf; }
+    .wait { white-space: nowrap; }
+    tr.long-wait .wait { display: inline-block; padding: 5px 14px; border-radius: 14px; font-weight: bold; background: #c5221f; color: #fff; }
     .pill { display: inline-block; padding: 5px 14px; border-radius: 14px; font-size: 17px; font-weight: bold; white-space: nowrap; }
     .pill.not-assigned { background: #fce8e6; color: #c5221f; }
     .pill.assigned { background: #fef7e0; color: #b06000; }
@@ -38,7 +42,7 @@
     .topbar { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
     #not-here-count { color: #5f6368; }
     .t-date { display: block; font-size: 15px; color: #5f6368; }
-    .t-time { display: block; }
+    .t-time { display: block; white-space: nowrap; }
     th.sortable { cursor: pointer; user-select: none; white-space: nowrap; }
     th.sortable:hover { background: #e8eaed; }
     th .arrow { margin-left: 6px; color: #1a73e8; font-size: 14px; }
@@ -54,80 +58,128 @@
     body.compact td:first-child { white-space: nowrap; }
     body.compact .t-date, body.compact .t-time { display: inline; font-size: 14px; }
     body.compact .pill { padding: 2px 9px; font-size: 13px; }
+    body.compact tr.long-wait .wait { padding: 2px 9px; }
     body.compact button.claim, body.compact button.complete { padding: 4px 14px; font-size: 14px; }
     body.compact .unclaim-link { font-size: 13px; }
     body.compact tr.divider td { padding: 3px 10px; font-size: 13px; }
 
-    /* ---- Holiday theme: on automatically Nov 28 - Jan 2 (see script) ---- */
+    /* ---- Seasonal themes, switched on by date (see script) ----
+       body.holiday = shared layout; body.xmas or body.newyear = the look. */
     .lights { display: none; }
-    body.holiday {
+    .holiday-side, .holiday-footer { display: none; }
+    body.holiday .lights { display: block; position: relative; height: 20px; margin: -24px -24px 12px; }
+    body.holiday .lights::before, body.holiday .lights::after {
+      content: ''; position: absolute; inset: 0; background-repeat: repeat-x; background-size: 120px 20px;
+      animation: bulbs 1.4s ease-in-out infinite;
+    }
+    body.holiday .lights::after { animation-delay: .7s; }
+    @keyframes bulbs {
+      0%, 100% { opacity: 1; filter: brightness(1.25) saturate(1.2); }
+      50% { opacity: .2; filter: none; }
+    }
+    /* Symbols beside the Compact button and in a strip at the bottom. */
+    body.holiday .topright { display: flex; align-items: center; gap: 14px; }
+    body.holiday .holiday-side { display: inline-block; font-size: 30px; letter-spacing: 6px; }
+    body.holiday .holiday-side span { margin: 0 3px; }
+    body.holiday .holiday-footer {
+      display: flex; justify-content: space-around; align-items: center;
+      margin-top: 16px; padding: 6px 0; font-size: 30px; border-top: 3px dotted #f9a825;
+    }
+    /* Cactus and fireworks are small drawn SVGs (not emoji) so they look the
+       same on every computer. Sized in em to scale with compact view. */
+    body.holiday .cactus { display: inline-block; width: .9em; height: 1.05em; vertical-align: middle; }
+    body.holiday .firework { display: inline-block; width: 1.15em; height: 1.15em; vertical-align: middle; }
+    body.holiday .cactus svg, body.holiday .firework svg { width: 100%; height: 100%; display: block; }
+    .cactus .bulb-a, .cactus .bulb-b { animation: bulb 1.6s ease-in-out infinite; }
+    .cactus .bulb-b { animation-delay: .8s; }
+    @keyframes bulb { 0%, 100% { opacity: 1; } 50% { opacity: .3; } }
+    .firework svg { animation: burst 1.8s ease-out infinite; }
+    .firework.late svg { animation-delay: .9s; }
+    @keyframes burst {
+      0% { transform: scale(.35); opacity: .3; }
+      55% { transform: scale(1); opacity: 1; }
+      100% { transform: scale(1.1); opacity: .25; }
+    }
+    body.compact .holiday-side { font-size: 20px; }
+    body.compact .holiday-footer { font-size: 20px; margin-top: 8px; padding: 2px 0; }
+    body.compact.holiday .lights { margin: -12px -12px 6px; }
+
+    /* Status pills, buttons and the long-wait highlight keep their own
+       colors in both themes on purpose. */
+
+    /* -- Christmas / Hanukkah -- */
+    body.xmas {
       background-color: #eaf3fb;
       background-image: radial-gradient(#ffffff 1.5px, transparent 2px), radial-gradient(#ffffff 1px, transparent 1.5px);
       background-size: 46px 46px, 31px 31px;
       background-position: 0 0, 15px 21px;
     }
-    /* The string of lights: a static wire, plus two sets of bulbs (::before
-       and ::after) that take turns lighting up so the strand visibly
-       twinkles. Bulbs repeat every 120px across the page. */
-    body.holiday .lights {
-      display: block; position: relative; height: 20px; margin: -24px -24px 12px;
-      background: linear-gradient(#546e7a, #546e7a) 0 3px / 100% 3px no-repeat;
-    }
-    body.holiday .lights::before, body.holiday .lights::after {
-      content: ''; position: absolute; inset: 0; background-repeat: repeat-x; background-size: 120px 20px;
-      animation: bulbs 1.4s ease-in-out infinite;
-    }
-    body.holiday .lights::before {
+    /* String of lights: a static wire plus two sets of bulbs taking turns. */
+    body.xmas .lights { background: linear-gradient(#546e7a, #546e7a) 0 3px / 100% 3px no-repeat; }
+    body.xmas .lights::before {
       background-image:
         radial-gradient(circle at 10px 12px, #e53935 5px, transparent 6px),
         radial-gradient(circle at 58px 12px, #fdd835 5px, transparent 6px),
         radial-gradient(circle at 106px 12px, #90caf9 5px, transparent 6px);
     }
-    body.holiday .lights::after {
+    body.xmas .lights::after {
       background-image:
         radial-gradient(circle at 34px 12px, #1e88e5 5px, transparent 6px),
         radial-gradient(circle at 82px 12px, #43a047 5px, transparent 6px);
-      animation-delay: .7s;
     }
-    @keyframes bulbs {
-      0%, 100% { opacity: 1; filter: brightness(1.25) saturate(1.2); }
-      50% { opacity: .2; filter: none; }
+    body.xmas h1 { color: #0b3d91; }
+    body.xmas table { box-shadow: 0 1px 4px rgba(11, 61, 145, .25); border-top: 4px solid #c62828; }
+    body.xmas th { background: #dcebf8; border-bottom: 3px solid #2e7d32; }
+    body.xmas tr.divider td { background: #dcebf8; color: #0b3d91; }
+    body.xmas tr.divider.d-nothere td { background: #e4f2e6; color: #1b5e20; }
+    body.xmas tr.divider.d-claimed td { background: #fbe9e7; color: #b71c1c; }
+    body.xmas tr.divider.d-nothere td::after { content: ' \1F514'; }
+    body.xmas tr.divider.d-claimed td::after { content: ' \1F381'; }
+
+    /* -- New Year: midnight blue and gold (no red, so long waits stand out) -- */
+    body.newyear {
+      background-color: #f4f2fb;
+      background-image: radial-gradient(#f0c24b 1.5px, transparent 2px), radial-gradient(#9fa8da 1px, transparent 1.5px);
+      background-size: 53px 53px, 37px 37px;
+      background-position: 0 0, 19px 23px;
     }
+    body.newyear .lights { background: #14174a; }
+    body.newyear .lights::before {
+      background-image:
+        radial-gradient(circle at 12px 8px, #ffd54f 3px, transparent 4px),
+        radial-gradient(circle at 52px 14px, #ffffff 2px, transparent 3px),
+        radial-gradient(circle at 94px 7px, #ffd54f 2px, transparent 3px);
+    }
+    body.newyear .lights::after {
+      background-image:
+        radial-gradient(circle at 32px 13px, #ffffff 2px, transparent 3px),
+        radial-gradient(circle at 73px 9px, #ffd54f 3px, transparent 4px),
+        radial-gradient(circle at 112px 14px, #b39ddb 2px, transparent 3px);
+    }
+    body.newyear h1 { color: #1a1f71; }
+    body.newyear table { box-shadow: 0 1px 4px rgba(26, 31, 113, .25); border-top: 4px solid #1a1f71; }
+    body.newyear th { background: #e8e6f7; border-bottom: 3px solid #d4a017; }
+    body.newyear tr.divider td { background: #e8e6f7; color: #1a1f71; }
+    body.newyear tr.divider.d-claimed td { background: #fdf3d6; color: #6d4c00; }
+    body.newyear tr.divider.d-nothere td::after { content: ' \1F55B'; }
+    body.newyear tr.divider.d-claimed td::after { content: ' \1F389'; }
+    body.newyear .cactus { width: 1.3em; height: 1.75em; }
+    body.newyear .holiday-side { white-space: nowrap; letter-spacing: 2px; }
+    /* Small "Happy New Year" ribbon with notched ends. */
+    .ny-banner { display: none; }
+    body.newyear .ny-banner {
+      display: block; align-self: center; white-space: nowrap;
+      font-family: Georgia, 'Times New Roman', serif; font-style: italic; font-weight: bold;
+      font-size: 24px; letter-spacing: 1px; color: #ffd54f; background: #14174a;
+      padding: 6px 34px; box-shadow: inset 0 3px 0 -1px #d4a017, inset 0 -3px 0 -1px #d4a017;
+      clip-path: polygon(0 0, 100% 0, calc(100% - 14px) 50%, 100% 100%, 0 100%, 14px 50%);
+    }
+    body.compact.newyear .ny-banner { font-size: 17px; padding: 3px 26px; }
+
     @media (prefers-reduced-motion: reduce) {
-      body.holiday .lights::before, body.holiday .lights::after { animation: none; }
+      body.holiday .lights::before, body.holiday .lights::after,
+      .cactus .bulb-a, .cactus .bulb-b, .firework svg { animation: none; }
     }
-    body.holiday h1 { color: #0b3d91; }
-    /* Colors: blue (title/headers), red + green (accents), gold (footer).
-       Status pills and buttons keep their normal colors on purpose. */
-    body.holiday table { box-shadow: 0 1px 4px rgba(11, 61, 145, .25); border-top: 4px solid #c62828; }
-    body.holiday th { background: #dcebf8; border-bottom: 3px solid #2e7d32; }
-    body.holiday tr.divider td { background: #dcebf8; color: #0b3d91; }
-    body.holiday tr.divider.d-nothere td { background: #e4f2e6; color: #1b5e20; }
-    body.holiday tr.divider.d-claimed td { background: #fbe9e7; color: #b71c1c; }
-    /* Sprinkled symbols: beside the Compact button, on the group divider
-       rows, and in a festive strip at the bottom of the page. */
-    .holiday-side, .holiday-footer { display: none; }
-    body.holiday .topright { display: flex; align-items: center; gap: 14px; }
-    body.holiday .holiday-side { display: inline-block; font-size: 30px; letter-spacing: 6px; }
-    body.holiday tr.divider.d-nothere td::after { content: ' \1F514'; }
-    body.holiday tr.divider.d-claimed td::after { content: ' \1F381'; }
-    body.holiday .holiday-footer {
-      display: flex; justify-content: space-around; align-items: center;
-      margin-top: 16px; padding: 6px 0; font-size: 30px; border-top: 3px dotted #f9a825;
-    }
-    body.holiday .holiday-side span { margin: 0 3px; }
-    /* The cactus is a small drawn SVG (not the emoji) so its string of
-       lights sits on it identically on every computer. Two sets of bulbs
-       blink in turn. Sized in em so it scales in normal and compact view. */
-    body.holiday .cactus { display: inline-block; width: .9em; height: 1.05em; vertical-align: middle; }
-    body.holiday .cactus svg { width: 100%; height: 100%; display: block; }
-    .cactus .bulb-a, .cactus .bulb-b { animation: bulb 1.6s ease-in-out infinite; }
-    .cactus .bulb-b { animation-delay: .8s; }
-    @keyframes bulb { 0%, 100% { opacity: 1; } 50% { opacity: .3; } }
-    @media (prefers-reduced-motion: reduce) { .cactus .bulb-a, .cactus .bulb-b { animation: none; } }
-    body.compact .holiday-side { font-size: 20px; }
-    body.compact .holiday-footer { font-size: 20px; margin-top: 8px; padding: 2px 0; }
-    body.compact .lights { margin: -12px -12px 6px; }
   </style>
 </head>
 <body>
@@ -137,6 +189,7 @@
       <h1>Tech Help Queue</h1>
       <div class="meta">Auto-refreshes every 4 seconds &middot; <span id="open-count"></span><span id="not-here-count"></span> &middot; Last updated: <span id="meta-time">--</span></div>
     </div>
+    <div id="nyBanner" class="ny-banner" aria-hidden="true"></div>
     <div class="topright">
       <span id="holidaySide" class="holiday-side" aria-hidden="true"></span>
       <button id="compactBtn" type="button">Compact view</button>
@@ -148,6 +201,7 @@
     <thead>
       <tr>
         <th class="sortable" data-sort="time" title="Click to sort">Time<span class="arrow"></span></th>
+        <th class="sortable" data-sort="wait" title="Click to sort">Waiting<span class="arrow"></span></th>
         <th class="sortable" data-sort="name" title="Click to sort">Name<span class="arrow"></span></th>
         <th class="sortable" data-sort="member" title="Click to sort">Member<span class="arrow"></span></th>
         <th class="sortable" data-sort="device" title="Click to sort">Device<span class="arrow"></span></th>
@@ -194,6 +248,28 @@
              '<span class="t-time">' + d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + '</span>';
     }
 
+    // Minutes someone who is here has been waiting to be helped, or null when
+    // there's nothing to count (not arrived, already claimed, or a
+    // pre-registration with no recorded arrival). Sheet times are Phoenix
+    // time, so "now" is converted to Phoenix too.
+    const LONG_WAIT_MINUTES = 45;
+    function waitMinutes(r) {
+      if (r.status === 'Assigned' || r.checkedIn !== 'Yes') return null;
+      const since = r.arrivedTime || (r.source === 'Walk-in' ? r.timestamp : '');
+      if (!since) return null;
+      const phoenixNow = new Date(new Date().toLocaleString('en-US', { timeZone: 'America/Phoenix' }));
+      const mins = Math.floor((phoenixNow - parseTimestamp(since)) / 60000);
+      // Over 12 hours is a ticket left open from an earlier session, not a wait.
+      if (isNaN(mins) || mins > 12 * 60) return null;
+      return Math.max(mins, 0);
+    }
+
+    function fmtWait(mins) {
+      if (mins === null) return '';
+      if (mins < 60) return mins + ' min';
+      return Math.floor(mins / 60) + ' hr ' + (mins % 60) + ' min';
+    }
+
     function escapeHtml(s) {
       return String(s || '').replace(/[&<>"']/g, function (c) {
         return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
@@ -225,8 +301,13 @@
                    '</div>';
       }
 
-      return '<tr class="' + (isAssigned ? 'assigned' : (notArrived ? 'not-arrived' : '')) + '">' +
-        '<td>' + fmtTime(r.timestamp) + '</td>' +
+      const wait = waitMinutes(r);
+      const rowClass = isAssigned ? 'assigned' : (notArrived ? 'not-arrived' : (wait > LONG_WAIT_MINUTES ? 'long-wait' : ''));
+
+      return '<tr class="' + rowClass + '">' +
+        // Once someone has arrived, Time is when they got here.
+        '<td>' + fmtTime(r.arrivedTime || r.timestamp) + '</td>' +
+        '<td><span class="wait">' + fmtWait(wait) + '</span></td>' +
         '<td>' + escapeHtml(r.name) + '</td>' +
         '<td>' + memberPill + '</td>' +
         '<td>' + escapeHtml(r.device) + '</td>' +
@@ -247,7 +328,8 @@
     let lastRequests = [];
 
     const SORT_VALUES = {
-      time: function (r) { const t = parseTimestamp(r.timestamp).getTime(); return isNaN(t) ? null : t; },
+      time: function (r) { const t = parseTimestamp(r.arrivedTime || r.timestamp).getTime(); return isNaN(t) ? null : t; },
+      wait: waitMinutes,
       name: function (r) { return String(r.name || '').toLowerCase(); },
       member: function (r) { return r.member === 'Yes' ? 0 : 1; },
       device: function (r) { return String(r.device || '').toLowerCase(); },
@@ -311,11 +393,11 @@
 
       let html = waiting.map(rowHtml).join('');
       if (notHere.length) {
-        html += '<tr class="divider d-nothere"><td colspan="8">Not yet here &mdash; ' + notHere.length + '</td></tr>';
+        html += '<tr class="divider d-nothere"><td colspan="9">Not yet here &mdash; ' + notHere.length + '</td></tr>';
         html += notHere.map(rowHtml).join('');
       }
       if (assigned.length) {
-        html += '<tr class="divider d-claimed"><td colspan="8">Claimed &mdash; ' + assigned.length + '</td></tr>';
+        html += '<tr class="divider d-claimed"><td colspan="9">Claimed &mdash; ' + assigned.length + '</td></tr>';
         html += assigned.map(rowHtml).join('');
       }
       tbody.innerHTML = html;
@@ -360,12 +442,15 @@
       refresh();
     }
 
-    // Holiday theme. On automatically Nov 28 - Jan 2. Add ?holiday=0 to the
-    // address to turn it off, or ?holiday=1 to force it on (for previewing).
-    function isHolidaySeason(now) {
+    // Seasonal theme by date: Christmas/Hanukkah Nov 28 - Dec 25, New Year
+    // Dec 26 - Jan 15 (Tech Help comes back in early January). To preview,
+    // add ?holiday=xmas or ?holiday=newyear to the address; ?holiday=0 is off.
+    function holidayTheme(now) {
       const m = now.getMonth() + 1;
       const d = now.getDate();
-      return (m === 11 && d >= 28) || m === 12 || (m === 1 && d <= 2);
+      if ((m === 11 && d >= 28) || (m === 12 && d <= 25)) return 'xmas';
+      if ((m === 12 && d >= 26) || (m === 1 && d <= 15)) return 'newyear';
+      return '';
     }
 
     // Hanukkah starts the evening before Kislev 25 and lasts eight days.
@@ -411,34 +496,69 @@
         '<circle class="bulb-b" cx="48" cy="34" r="3.2" fill="#ffeb3b"/>' +
       '</svg>';
 
-    // One symbol as a <span>; the cactus is the lit SVG instead of the emoji.
+    // New Year's versions: the cactus in a party hat, and a firework burst.
+    const PARTY_CACTUS_SVG =
+      '<svg viewBox="0 -14 60 84" xmlns="http://www.w3.org/2000/svg">' +
+        '<g fill="none" stroke="#2e8b57" stroke-linecap="round" stroke-linejoin="round" stroke-width="11">' +
+          '<path d="M30 14 V56"/>' +
+          '<path d="M30 42 H14 Q10 42 10 38 V26"/>' +
+          '<path d="M30 34 H46 Q50 34 50 30 V18"/>' +
+        '</g>' +
+        '<rect x="12" y="60" width="36" height="8" rx="4" fill="#c98a4b"/>' +
+        '<path d="M30 -10 L19 13 H41 Z" fill="#d4a017"/>' +
+        '<path d="M26 -2 L36 3 M22 6 L39 12" stroke="#1a1f71" stroke-width="3" fill="none"/>' +
+        '<circle cx="30" cy="-10" r="4" fill="#7e57c2"/>' +
+      '</svg>';
+
+    const FIREWORK_SVG =
+      '<svg viewBox="0 0 40 40" xmlns="http://www.w3.org/2000/svg">' +
+        '<g stroke-width="3" stroke-linecap="round" fill="none">' +
+          '<path stroke="#d4a017" d="M20 3 V11 M20 29 V37 M3 20 H11 M29 20 H37"/>' +
+          '<path stroke="#5c6bc0" d="M8 8 L14 14 M26 26 L32 32"/>' +
+          '<path stroke="#8e24aa" d="M32 8 L26 14 M14 26 L8 32"/>' +
+        '</g>' +
+        '<circle cx="20" cy="20" r="3" fill="#d4a017"/>' +
+      '</svg>';
+
+    // One symbol as a <span>; 'cactus', 'party-cactus' and 'firework' are
+    // drawn, anything else is an emoji.
     function symbolSpan(ch) {
       const s = document.createElement('span');
-      if (ch === '🌵') {
-        s.className = 'cactus';
-        s.innerHTML = CACTUS_SVG;
-      } else {
-        s.textContent = ch;
-      }
+      if (ch === '🌵') { s.className = 'cactus'; s.innerHTML = CACTUS_SVG; }
+      else if (ch === 'party-cactus') { s.className = 'cactus'; s.innerHTML = PARTY_CACTUS_SVG; }
+      else if (ch === 'firework' || ch === 'firework-late') {
+        s.className = ch === 'firework' ? 'firework' : 'firework late';
+        s.innerHTML = FIREWORK_SVG;
+      } else { s.textContent = ch; }
       return s;
     }
 
     (function applyHolidayTheme() {
       const now = new Date();
-      let on = isHolidaySeason(now);
+      let theme = holidayTheme(now);
       const q = new URLSearchParams(window.location.search).get('holiday');
-      if (q === '1') on = true;
-      else if (q === '0') on = false;
-      document.body.classList.toggle('holiday', on);
-      if (on) {
-        const side = document.getElementById('holidaySide');
-        holidaySymbols(now).forEach(function (ch) { side.appendChild(symbolSpan(ch)); });
-        // Footer strip: a repeating row of Santa, cactus, gift, reindeer,
-        // star, tree, menorah and bell. 10 symbols x 2 = 20 across the page.
-        const pattern = ['🎅', '🌵', '🎁', '🦌', '⭐', '🎄', '🕎', '🔔', '🌵', '🎄'];
-        const footer = document.getElementById('holidayFooter');
-        for (let i = 0; i < 20; i++) footer.appendChild(symbolSpan(pattern[i % pattern.length]));
+      if (q === 'xmas' || q === 'newyear') theme = q;
+      else if (q === '0') theme = '';
+      if (!theme) return;
+      document.body.classList.add('holiday', theme);
+
+      let side, pattern;
+      if (theme === 'xmas') {
+        side = holidaySymbols(now);
+        pattern = ['🎅', '🌵', '🎁', '🦌', '⭐', '🎄', '🕎', '🔔', '🌵', '🎄'];
+      } else {
+        side = ['party-cactus', '🎉', 'firework-late'];
+        // In December this shows the year that's about to start.
+        const year = now.getFullYear() + (now.getMonth() === 11 ? 1 : 0);
+        document.getElementById('nyBanner').textContent = '✨ Happy New Year ' + year + ' ✨';
+        pattern = ['firework', '🎉', 'party-cactus', '🎈', '⭐', 'firework-late', '🎊', '🕛', 'party-cactus', '✨'];
+        // Some years Hanukkah runs past Christmas - keep the menorah if so.
+        if (isHanukkah(now)) side = ['🕎'].concat(side);
       }
+      const sideEl = document.getElementById('holidaySide');
+      side.forEach(function (ch) { sideEl.appendChild(symbolSpan(ch)); });
+      const footer = document.getElementById('holidayFooter');
+      for (let i = 0; i < 20; i++) footer.appendChild(symbolSpan(pattern[i % pattern.length]));
     })();
 
     // Compact view: tighter padding/fonts so more rows fit on a projector.

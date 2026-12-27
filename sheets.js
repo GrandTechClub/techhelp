@@ -6,7 +6,7 @@ const REQUESTS_TAB = 'Requests';
 const REQUESTS_HEADERS = [
   'Timestamp', 'Name', 'Member', 'Device', 'Problem',
   'Checked In', 'Status', 'Assigned To', 'Assigned Time', 'Completed Time',
-  'Source', 'CE Reg ID'
+  'Source', 'CE Reg ID', 'Arrived Time'
 ];
 
 let sheetsClientPromise;
@@ -53,7 +53,7 @@ async function ensureRequestsTab() {
     });
     await sheets.spreadsheets.values.update({
       spreadsheetId: SPREADSHEET_ID,
-      range: `${REQUESTS_TAB}!A1:L1`,
+      range: `${REQUESTS_TAB}!A1:M1`,
       valueInputOption: 'RAW',
       requestBody: { values: [REQUESTS_HEADERS] }
     });
@@ -62,17 +62,46 @@ async function ensureRequestsTab() {
 
   // Tab already exists (e.g. from before Source/CE Reg ID were added) -
   // backfill any missing header columns without touching existing data.
+  await ensureSheetHasColumns(sheets, REQUESTS_TAB, REQUESTS_HEADERS.length);
   const headerRes = await sheets.spreadsheets.values.get({
     spreadsheetId: SPREADSHEET_ID,
-    range: `${REQUESTS_TAB}!A1:L1`
+    range: `${REQUESTS_TAB}!A1:M1`
   });
   const currentHeaders = (headerRes.data.values && headerRes.data.values[0]) || [];
   if (currentHeaders.length < REQUESTS_HEADERS.length) {
     await sheets.spreadsheets.values.update({
       spreadsheetId: SPREADSHEET_ID,
-      range: `${REQUESTS_TAB}!A1:L1`,
+      range: `${REQUESTS_TAB}!A1:M1`,
       valueInputOption: 'RAW',
       requestBody: { values: [REQUESTS_HEADERS] }
+    });
+  }
+}
+
+/**
+ * Like ensureSheetHasRows below, but for columns - writing to a column that's
+ * outside the tab's grid fails.
+ */
+async function ensureSheetHasColumns(sheets, tabName, minColumns) {
+  const meta = await sheets.spreadsheets.get({
+    spreadsheetId: SPREADSHEET_ID,
+    fields: 'sheets.properties'
+  });
+  const sheet = meta.data.sheets.find(s => s.properties.title === tabName);
+  if (!sheet) return;
+  const current = sheet.properties.gridProperties.columnCount;
+  if (current < minColumns) {
+    await sheets.spreadsheets.batchUpdate({
+      spreadsheetId: SPREADSHEET_ID,
+      requestBody: {
+        requests: [{
+          appendDimension: {
+            sheetId: sheet.properties.sheetId,
+            dimension: 'COLUMNS',
+            length: minColumns - current
+          }
+        }]
+      }
     });
   }
 }
@@ -517,6 +546,19 @@ async function checkInExisting(row) {
     valueInputOption: 'RAW',
     requestBody: { values: [['Yes']] }
   });
+  // When they got here, for the dashboard's Time and Waiting columns. Kept in
+  // its own column so the registration time in column A isn't lost. A failure
+  // here must not undo or block the check-in itself.
+  try {
+    await sheets.spreadsheets.values.update({
+      spreadsheetId: SPREADSHEET_ID,
+      range: `${REQUESTS_TAB}!M${row}`,
+      valueInputOption: 'RAW',
+      requestBody: { values: [[formatTimestamp()]] }
+    });
+  } catch (err) {
+    console.error('Could not record arrival time', err.message);
+  }
   return { success: true };
 }
 
@@ -553,7 +595,7 @@ async function getRequests() {
   const sheets = await getSheetsClient();
   const res = await sheets.spreadsheets.values.get({
     spreadsheetId: SPREADSHEET_ID,
-    range: `${REQUESTS_TAB}!A:L`
+    range: `${REQUESTS_TAB}!A:M`
   });
   const data = res.data.values || [];
   const results = [];
@@ -574,7 +616,8 @@ async function getRequests() {
       checkedIn: row[5],
       status: status,
       assignedTo: row[7],
-      source: row[10] || 'Walk-in'
+      source: row[10] || 'Walk-in',
+      arrivedTime: row[12] || ''
     };
     if (isStalePreRegistration(record)) continue;
     results.push(record);
