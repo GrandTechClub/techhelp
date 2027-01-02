@@ -94,6 +94,27 @@ function parsePreRegistrationCsv(text) {
   return { records };
 }
 
+// Header names Club Express (or a hand-edited sheet) might use for the date a
+// membership runs out: "Exp. Date", "Expiration Date", "Expires", ...
+const EXPIRY_HEADER = /^(membership )?(exp\.?|expiration|expiry|expires)( ?date)?( on)?$/;
+
+/** "1/31/2027", "2027-01-31" or "Jan 31, 2027" -> "2027-01-31"; else ''. */
+function toIsoDate(value) {
+  const s = String(value || '').trim();
+  const build = (y, m, d) => (m >= 1 && m <= 12 && d >= 1 && d <= 31)
+    ? `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}` : '';
+  let match = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4}|\d{2})(?!\d)/);
+  if (match) return build(match[3].length === 2 ? 2000 + Number(match[3]) : Number(match[3]), Number(match[1]), Number(match[2]));
+  match = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (match) return build(Number(match[1]), Number(match[2]), Number(match[3]));
+  match = s.match(/^([A-Za-z]{3})[A-Za-z]*\.? (\d{1,2}),? (\d{4})/);
+  if (match) {
+    const month = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'].indexOf(match[1].toLowerCase()) + 1;
+    return build(Number(match[3]), month, Number(match[2]));
+  }
+  return '';
+}
+
 /**
  * Parses a Club Express member list export. Looks for First Name/Last Name
  * columns (or a single Name/Full Name column), scanning the first several
@@ -103,7 +124,7 @@ function parseMembersCsv(text) {
   const rows = parseCsvLines(text);
   const MAX_HEADER_SCAN_ROWS = 10;
   let headerRowIndex = -1;
-  let firstIdx = -1, lastIdx = -1, nameIdx = -1;
+  let firstIdx = -1, lastIdx = -1, nameIdx = -1, expIdx = -1;
 
   for (let i = 0; i < Math.min(rows.length, MAX_HEADER_SCAN_ROWS); i++) {
     const candidate = rows[i].map(h => String(h || '').toLowerCase().trim());
@@ -113,6 +134,7 @@ function parseMembersCsv(text) {
     if ((fIdx > -1 && lIdx > -1) || nIdx > -1) {
       headerRowIndex = i;
       firstIdx = fIdx; lastIdx = lIdx; nameIdx = nIdx;
+      expIdx = candidate.findIndex(h => EXPIRY_HEADER.test(h));
       break;
     }
   }
@@ -128,11 +150,11 @@ function parseMembersCsv(text) {
       const first = String(row[firstIdx] || '').trim();
       const last = String(row[lastIdx] || '').trim();
       if (!first && !last) continue;
-      records.push({ first, last });
+      records.push({ first, last, expires: expIdx > -1 ? toIsoDate(row[expIdx]) : '' });
     } else if (nameIdx > -1) {
       const name = reformatName(row[nameIdx]);
       if (!name) continue;
-      records.push({ name });
+      records.push({ name, expires: expIdx > -1 ? toIsoDate(row[expIdx]) : '' });
     }
   }
 
@@ -185,4 +207,4 @@ function parseExpiredCsv(text) {
   return { names };
 }
 
-module.exports = { parsePreRegistrationCsv, parseMembersCsv, parseExpiredCsv, reformatName };
+module.exports = { parsePreRegistrationCsv, parseMembersCsv, parseExpiredCsv, reformatName, toIsoDate, EXPIRY_HEADER };

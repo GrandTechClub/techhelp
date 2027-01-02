@@ -30,6 +30,10 @@ A list of expired member names (uploaded by hand from the import page, not
 through Gmail) is kept in the same private sheet. It is used only to tell
 check-in staff to send a lapsed member to the monitor desk to renew.
 
+If the member export includes membership expiration dates, they are stored in
+the same private sheet. The check-in page shows the date for a name that has
+been entered, so staff can remind that member to renew.
+
 ## Contact
 
 Questions about this tool can be directed to carol.gontko@gmail.com.

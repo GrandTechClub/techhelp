@@ -28,6 +28,10 @@
     #memberBadge { font-size: 13px; margin-top: 6px; font-weight: bold; }
     #memberBadge.yes { color: #188038; }
     #memberBadge.no { color: #c5221f; }
+    #memberBadge.soon {
+      font-size: 16px; color: #6d4c00; background: #fef7e0; border: 2px solid #f9ab00;
+      border-radius: 6px; padding: 8px 12px;
+    }
     #memberBadge.expired {
       font-size: 17px; color: #b71c1c; background: #fce8e6; border: 2px solid #c5221f;
       border-radius: 6px; padding: 10px 12px;
@@ -35,6 +39,10 @@
     #status { margin-top: 16px; padding: 12px; border-radius: 6px; display: none; font-weight: bold; }
     #status.ok { background: #e6f4ea; color: #188038; display: block; }
     #status.err { background: #fce8e6; color: #c5221f; display: block; }
+    #status.warn { background: #fef7e0; color: #6d4c00; display: block; }
+    .prereg-result .exp { font-weight: bold; color: #5f6368; }
+    .prereg-result .exp.soon { color: #8a5a00; }
+    .prereg-result .exp.lapsed { color: #c5221f; }
     .tabs { display: flex; gap: 8px; margin: 20px 0 8px; }
     .tab {
       flex: 1; text-align: center; padding: 12px 8px; font-size: 15px; font-weight: bold;
@@ -117,18 +125,58 @@
     const nameInput = document.getElementById('name');
     const badge = document.getElementById('memberBadge');
     let lookupSeq = 0;
+    let dateTimer = null;
 
-    // Live badge while typing: only "Member found" / "Not found". Expired
+    // A membership this close to running out gets the amber "remind them" box.
+    const RENEW_SOON_DAYS = 30;
+    const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    function fmtDate(iso) {
+      const p = iso.split('-');
+      return MONTHS[Number(p[1]) - 1] + ' ' + Number(p[2]) + ', ' + p[0];
+    }
+
+    // What to show for a current member, given their expiration date.
+    function showMember(info) {
+      if (!info || !info.expires) {
+        badge.textContent = '\u2713 Member found';
+        badge.className = 'yes';
+      } else if (info.daysLeft < 0) {
+        badge.textContent = '\u26A0 Membership expired ' + fmtDate(info.expires) + ' - please renew at monitor desk';
+        badge.className = 'expired';
+      } else if (info.daysLeft <= RENEW_SOON_DAYS) {
+        const when = info.daysLeft === 0 ? 'today' : fmtDate(info.expires) + ' (' + info.daysLeft + (info.daysLeft === 1 ? ' day)' : ' days)');
+        badge.textContent = '\u2713 Member - expires ' + when + ' - remind them to renew';
+        badge.className = 'soon';
+      } else {
+        badge.textContent = '\u2713 Member - expires ' + fmtDate(info.expires);
+        badge.className = 'yes';
+      }
+    }
+
+    // Live badge while typing: "Member found" (plus the expiration date once the
+    // full name is there) or "Not found". Expired
     // members are deliberately NOT shown while typing (typing a common name
     // like "Ron" used to pop up a long distracting list). Nothing here
     // changes the page layout or the dropdown, so typing stays fast.
     nameInput.addEventListener('input', function () {
-      lookupSeq++; // any answer still on its way for an older name is now stale
+      clearTimeout(dateTimer);
+      const seq = ++lookupSeq; // any answer still on its way for an older name is now stale
       const val = nameInput.value.trim().toLowerCase();
       if (!val) { badge.textContent = ''; badge.className = ''; return; }
-      const match = memberSet.has(val);
-      badge.textContent = match ? '\u2713 Member found' : 'Not found in member list - double-check spelling';
-      badge.className = match ? 'yes' : 'no';
+      if (!memberSet.has(val)) {
+        badge.textContent = 'Not found in member list - double-check spelling';
+        badge.className = 'no';
+        return;
+      }
+      showMember(null);
+      const typed = nameInput.value.trim();
+      dateTimer = setTimeout(async function () {
+        try {
+          const resp = await fetch('/api/member-status?name=' + encodeURIComponent(typed));
+          const info = await resp.json();
+          if (seq === lookupSeq && info.status === 'member') showMember(info);
+        } catch (err) { /* the date is extra information; ignore failures */ }
+      }, 250);
     });
 
     // Pressing Enter on a fully typed name checks whether it's an expired
@@ -196,6 +244,9 @@
           if (result.expired) {
             statusEl.className = 'err';
             statusEl.textContent = 'Added to queue - EXPIRED membership. Please renew at monitor desk.';
+          } else if (result.expires && result.daysLeft <= RENEW_SOON_DAYS) {
+            statusEl.className = 'warn';
+            statusEl.textContent = 'Added to queue - membership expires ' + fmtDate(result.expires) + '. Remind them to renew.';
           } else {
             statusEl.className = 'ok';
             statusEl.textContent = result.member
@@ -250,6 +301,13 @@
       });
     }
 
+    function preregExpiry(r) {
+      if (!r.expires) return '';
+      const lapsed = r.daysLeft < 0;
+      const cls = lapsed ? 'lapsed' : (r.daysLeft <= RENEW_SOON_DAYS ? 'soon' : '');
+      return '<div class="exp ' + cls + '">' + (lapsed ? 'Membership expired ' : 'Membership expires ') + fmtDate(r.expires) + '</div>';
+    }
+
     function renderPreregResults(results) {
       if (!results.length) {
         preregResults.innerHTML = '<div class="prereg-empty">No matching pre-registrations found.</div>';
@@ -258,7 +316,7 @@
       preregResults.innerHTML = results.map(function (r) {
         return '<div class="prereg-result">' +
           '<div class="info"><b>' + escapeHtmlPrereg(r.name) + '</b>' +
-          escapeHtmlPrereg(r.device) + ' - ' + escapeHtmlPrereg(r.problem) + '</div>' +
+          escapeHtmlPrereg(r.device) + ' - ' + escapeHtmlPrereg(r.problem) + preregExpiry(r) + '</div>' +
           '<button onclick="checkInPrereg(' + r.row + ')">Check In</button>' +
         '</div>';
       }).join('');

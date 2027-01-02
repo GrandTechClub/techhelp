@@ -58,13 +58,13 @@ app.get('/api/members', async (req, res) => {
   }
 });
 
-// Live lookup as staff type a name on the check-in page: 'member', 'expired'
-// or 'unknown'. Done on the server (rather than sending the whole expired
+// Live lookup as staff type a name on the check-in page: 'member' (with the
+// expiration date, if known), 'expired' or 'unknown'. Done on the server (rather than sending the whole expired
 // list to every browser) so only one name's status is ever revealed per
 // request. Never errors out - the lookup is a convenience, not a gate.
 app.get('/api/member-status', async (req, res) => {
   try {
-    res.json({ status: await getMemberStatus(req.query.name) });
+    res.json(await getMemberStatus(req.query.name));
   } catch (err) {
     console.error(err);
     res.json({ status: 'unknown' });

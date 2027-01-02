@@ -1,4 +1,5 @@
 const { google } = require('googleapis');
+const { toIsoDate, EXPIRY_HEADER } = require('./csv-import');
 
 const SPREADSHEET_ID = process.env.SPREADSHEET_ID;
 const MEMBERS_TAB = 'Members';
@@ -176,7 +177,20 @@ async function overlayMembers(records) {
 
   const { headerRowIndex, firstIdx, lastIdx, nameIdx } = headerInfo;
   const useFirstLast = firstIdx > -1 && lastIdx > -1;
-  const numCols = data[headerRowIndex].length;
+  let numCols = data[headerRowIndex].length;
+  let expIdx = data[headerRowIndex].findIndex(h => EXPIRY_HEADER.test(String(h || '').toLowerCase().trim()));
+  // First upload that carries expiration dates: add the column for them.
+  if (expIdx === -1 && records.some(r => r.expires)) {
+    expIdx = numCols;
+    numCols += 1;
+    await ensureSheetHasColumns(sheets, MEMBERS_TAB, numCols);
+    await sheets.spreadsheets.values.update({
+      spreadsheetId: SPREADSHEET_ID,
+      range: `${MEMBERS_TAB}!${columnLetter(numCols)}${headerRowIndex + 1}`,
+      valueInputOption: 'RAW',
+      requestBody: { values: [['Exp. Date']] }
+    });
+  }
   const oldDataRowCount = data.length - (headerRowIndex + 1);
   const rowsToClear = Math.max(oldDataRowCount, records.length);
   const startRow = headerRowIndex + 2; // 1-indexed sheet row right after header
@@ -200,6 +214,7 @@ async function overlayMembers(records) {
       } else if (nameIdx > -1) {
         row[nameIdx] = r.name || `${r.first || ''} ${r.last || ''}`.trim();
       }
+      if (expIdx > -1) row[expIdx] = r.expires || '';
       return row;
     });
     await sheets.spreadsheets.values.update({
@@ -229,6 +244,11 @@ function columnLetter(n) {
 // ---------------------------------------------------------------------
 
 async function getMemberNames() {
+  return (await getMembers()).map(m => m.name);
+}
+
+/** Current members as { name, expires } (expires is '' if not known). */
+async function getMembers() {
   const sheets = await getSheetsClient();
   const res = await sheets.spreadsheets.values.get({
     spreadsheetId: SPREADSHEET_ID,
@@ -243,7 +263,7 @@ async function getMemberNames() {
   // instead of assuming row 1 is the header.
   const MAX_HEADER_SCAN_ROWS = 10;
   let headerRowIndex = -1;
-  let firstIdx = -1, lastIdx = -1, nameIdx = -1;
+  let firstIdx = -1, lastIdx = -1, nameIdx = -1, expIdx = -1;
 
   for (let i = 0; i < Math.min(data.length, MAX_HEADER_SCAN_ROWS); i++) {
     const candidate = data[i].map(h => String(h || '').toLowerCase().trim());
@@ -255,13 +275,14 @@ async function getMemberNames() {
       firstIdx = fIdx;
       lastIdx = lIdx;
       nameIdx = nIdx;
+      expIdx = candidate.findIndex(h => EXPIRY_HEADER.test(h));
       break;
     }
   }
 
   if (headerRowIndex === -1) return [];
 
-  const names = [];
+  const members = [];
   for (let i = headerRowIndex + 1; i < data.length; i++) {
     const row = data[i];
     let full = '';
@@ -270,9 +291,22 @@ async function getMemberNames() {
     } else if (nameIdx > -1) {
       full = String(row[nameIdx] || '').trim();
     }
-    if (full) names.push(full);
+    if (full) members.push({ name: full, expires: expIdx > -1 ? toIsoDate(row[expIdx]) : '' });
   }
-  return names;
+  return members;
+}
+
+/**
+ * Expiration date and days left for a member, matched on the exact full name.
+ * If two members share a name, the earlier date is shown. daysLeft is negative
+ * once the date has passed; both are empty when there's no date.
+ */
+function expiryFor(name, members) {
+  const target = normalizeName(name);
+  const dates = members.filter(m => m.expires && normalizeName(m.name) === target).map(m => m.expires).sort();
+  if (!dates.length) return { expires: '', daysLeft: null };
+  const today = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Phoenix' });
+  return { expires: dates[0], daysLeft: Math.round((Date.parse(dates[0]) - Date.parse(today)) / 86400000) };
 }
 
 // ---------------------------------------------------------------------
@@ -287,7 +321,7 @@ const EXPIRED_TAB = 'Expired';
 const EXPIRED_CACHE_MS = 5 * 60 * 1000;   // lookups happen as staff type, so cache
 const MEMBERS_CACHE_MS = 60 * 1000;       // to stay well inside Sheets API quotas
 let expiredCache = null;  // { at, names }
-let membersCache = null;  // { at, names }
+let membersCache = null;  // { at, members }
 
 function normalizeName(n) {
   return String(n || '').toLowerCase().replace(/\s+/g, ' ').trim();
@@ -354,19 +388,24 @@ async function getExpiredNames() {
   }
 }
 
+async function getCachedMembers() {
+  if (membersCache && Date.now() - membersCache.at < MEMBERS_CACHE_MS) return membersCache.members;
+  const members = await getMembers();
+  membersCache = { at: Date.now(), members };
+  return members;
+}
+
 async function getCachedMemberNames() {
-  if (membersCache && Date.now() - membersCache.at < MEMBERS_CACHE_MS) return membersCache.names;
-  const names = await getMemberNames();
-  membersCache = { at: Date.now(), names };
-  return names;
+  return (await getCachedMembers()).map(m => m.name);
 }
 
 /** For the live "as you type" lookup on the check-in page. */
 async function getMemberStatus(name) {
-  const memberNames = await getCachedMemberNames();
+  const members = await getCachedMembers();
+  const memberNames = members.map(m => m.name);
   const exact = normalizeName(name);
-  if (memberNames.some(n => normalizeName(n) === exact)) return 'member';
-  return classifyName(name, memberNames, await getExpiredNames());
+  if (memberNames.some(n => normalizeName(n) === exact)) return { status: 'member', ...expiryFor(name, members) };
+  return { status: classifyName(name, memberNames, await getExpiredNames()) };
 }
 
 /**
@@ -447,7 +486,8 @@ async function addRequest(name, device, problem) {
     return { success: false, error: 'Missing name, device, or problem description.' };
   }
 
-  const memberNames = await getMemberNames();
+  const members = await getMembers();
+  const memberNames = members.map(m => m.name);
   let status = classifyName(name, memberNames, []);
   if (status !== 'member') status = classifyName(name, memberNames, await getExpiredNames());
   const member = status === 'member';
@@ -465,7 +505,9 @@ async function addRequest(name, device, problem) {
     }
   });
 
-  return { success: true, member, expired: status === 'expired' };
+  const { expires, daysLeft } = member ? expiryFor(name, members) : { expires: '', daysLeft: null };
+  const lapsed = daysLeft !== null && daysLeft < 0;
+  return { success: true, member, expired: status === 'expired' || lapsed, expires, daysLeft };
 }
 
 /**
@@ -527,11 +569,14 @@ async function findPendingCheckIns(nameQuery) {
   const query = String(nameQuery || '').toLowerCase().trim();
   if (!query) return [];
   const all = await getRequests();
-  return all.filter(r =>
+  const matches = all.filter(r =>
     r.source === 'Pre-registered' &&
     r.checkedIn !== 'Yes' &&
     r.name.toLowerCase().includes(query)
   );
+  // The date is extra information - never let it stop the search.
+  const members = matches.length ? await getCachedMembers().catch(() => []) : [];
+  return matches.map(r => ({ ...r, ...expiryFor(r.name, members) }));
 }
 
 /**
